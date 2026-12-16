@@ -1,36 +1,16 @@
 // =================================================
 // Constants & Defaults
 // =================================================
-const PROXY_LIST_URL = "";
-const DEFAULT_CONFIG = { desired_name: "" };
-const DEFAULT_DOMAINS = ["whatismyipaddress.com"];
+// Constants and defaults moved to config.js (shared with the options page, loaded before this file):
+//  - REFRESH_MINUTES, DEBUG, DEFAULTS
+//  - the old PROXY_LIST_URL, DEFAULT_CONFIG and DEFAULT_DOMAINS were replaced by DEFAULTS.
 
 
 // =================================================
 // Helper functions
 // =================================================
 
-// Gets current config from storage, applying defaults if not set.
-async function getConfig() {
-  const stored = await browser.storage.local.get(["mode", "desired_name", "domains", "auto_mode", "proxy_list", "proxy_direct_host", "proxy_direct_port" ]);
-  return {
-    mode: stored.mode || "mode1",
-    
-    // Mode 1: First Mode with only desired_name, auto_mode, proxy_list
-    desired_name: stored.desired_name || DEFAULT_CONFIG.desired_name,
-    proxy_list: stored.proxy_list || PROXY_LIST_URL,
-    auto_mode: stored.auto_mode !== false, // defaults to true
-
-    // Mode 2: Second mode with direct proxy settings (host + port)
-    proxy_direct_host: stored.proxy_direct_host || "",
-    proxy_direct_port: stored.proxy_direct_port || "",
-
-    // Shared between modes
-    domains: stored.domains || DEFAULT_DOMAINS
-    
-    
-  };
-}
+// getConfig() moved to config.js too, so that the options page uses exactly the same defaults.
 
 async function fetchProxyList(proxy_list) {
   const res = await fetch(proxy_list);
@@ -104,8 +84,10 @@ async function updatePAC() {
     await browser.storage.local.set({ last_updated: now });
 
     console.log("PAC updated successfully at", now);
-    console.log("PAC script (machine readable):\n", pacDataURI);      // For debug only
-    console.log("PAC script (human-readable):\n", pacScript);         // For debug only
+    if (DEBUG) { // Debug switch defined in config.js (false by default, to keep the console readable)
+      console.log("PAC script (machine readable):\n", pacDataURI);      // For debug only
+      console.log("PAC script (human-readable):\n", pacScript);         // For debug only
+    }
 
   } catch (err) {
     console.error("PAC update failed:", err);
@@ -132,14 +114,14 @@ async function setupAlarmBasedOnAutoMode() {
   const { mode, auto_mode } = await getConfig();
   await browser.alarms.clearAll();
   if (mode === "mode1" && auto_mode) {
-    browser.alarms.create("auto-pac", { periodInMinutes: 30 });
+    browser.alarms.create("auto-pac", { periodInMinutes: REFRESH_MINUTES }); // REFRESH_MINUTES is defined in config.js
   }
 }
 
 // Periodic PAC update if Alarm "auto-pac" is set (ie. Mode 1 + Automatic mode enabled)
 browser.alarms.onAlarm.addListener(alarm => {
   if (alarm.name === "auto-pac") {
-    console.log("Ding! 30 minutes passed. Updating PAC in 10 seconds.");
+    console.log(`Ding! ${REFRESH_MINUTES} minutes passed. Updating PAC in 10 seconds.`); // Template string (backticks) so the log always matches the real period
     setTimeout(updatePAC, 10000); // Short delay so that it does not immediately fails after waking up from sleep.
   }
 });
