@@ -101,15 +101,40 @@ async function restoreOptions() {
 
 }
 
-// Store config in storage, then retrieve the status from Auto Mode and shortly display a short confirmation
+// Check the form, store config in storage, then retrieve the status from Auto Mode and shortly display a short confirmation
+// If a value is invalid, a red message explains why and NOTHING is saved (the previous settings stay as they were).
 async function saveOptions() {
-  const mode = document.querySelector('input[name="mode"]:checked')?.value || "mode1";
+  const feedback = document.getElementById("manualUpdateFeedback");
+  const mode = document.querySelector('input[name="mode"]:checked')?.value || DEFAULTS.mode;
   const desired_name = document.getElementById("proxyName").value.trim();
-  const domains = document.getElementById("domains").value.split("\n").map(d => d.trim()).filter(Boolean);
   const auto_mode = document.getElementById("autoMode").checked;
   const proxy_list = document.getElementById("proxListURL").value.trim();
-  const proxy_direct_host = document.getElementById("proxyHost").value.trim();
-  const proxy_direct_port = parseInt(document.getElementById("proxyPort").value, 10); 
+
+  // Domains : cleaned by normalizeDomains() (config.js): lowercase, pasted URLs reduced to the host, duplicates removed...
+  // The cleaned list is written back into the text area, so you see exactly what is saved.
+  const ta = document.getElementById("domains");
+  const domains = normalizeDomains(ta.value);
+  ta.value = domains.join("\n");
+  autoResizeTextArea(ta);
+  updateDomainCount();
+
+  // Mode 2 host and port : required in Mode 2. In Mode 1 they are hidden and may stay empty,
+  // but a non-empty value is still checked, so storage never holds a broken host or port (it used to store NaN).
+  // validateHost() and validatePort() are in config.js: they return the cleaned value or throw an Error with a readable message.
+  const hostInput = document.getElementById("proxyHost").value;
+  const portInput = document.getElementById("proxyPort").value; // Note : a number field gives "" when its content is not a number
+  let proxy_direct_host = "";
+  let proxy_direct_port = "";
+  try {
+    if (hostInput.trim() !== "" || mode === "mode2") proxy_direct_host = validateHost(hostInput);
+    if (portInput.trim() !== "" || mode === "mode2") proxy_direct_port = validatePort(portInput);
+  } catch (err) {
+    feedback.textContent = "Not saved: " + err.message;
+    feedback.style.color = "red";
+    return; // Stop here: nothing is written to storage
+  }
+  feedback.textContent = ""; // Clear a previous error message
+  document.getElementById("proxyHost").value = proxy_direct_host; // Show the cleaned host (e.g. "socks5://" removed)
 
   await browser.storage.local.set({
     desired_name,
@@ -214,33 +239,28 @@ async function importOptions(event) {
   const file = event.target.files[0];
   if (!file) return;
 
-  // Check JSON version
+  event.target.value = ""; // Reset the file input, so choosing the same file again (after fixing it) triggers "change" again
+
+  // Read the file as JSON
+  let data;
   try {
-    const text = await file.text();
-    const data = JSON.parse(text);
+    data = JSON.parse(await file.text());
+  } catch (err) {
+    console.error("Failed to import settings:", err);
+    alert("Import failed: the file is not valid JSON.");
+    return;
+  }
 
-    if (data.version !== 2) {
-      alert("Unsupported config version: " + data.version);
-      return;
-    }
-
-    // Import config found in the JSON into browser storage
-    const { desired_name, domains, auto_mode, proxy_list, mode, proxy_direct } = data;
-
-    await browser.storage.local.set({
-      desired_name,
-      domains,
-      auto_mode,
-      proxy_list,
-      mode: mode || "mode1",
-      proxy_direct_host: proxy_direct?.host || "",
-      proxy_direct_port: proxy_direct?.port || ""
-    });
+  // Check every field with the same rules as Save (validateImport() is in config.js), then write everything at once.
+  // If one field is wrong, the message names it and NOTHING is imported (your current settings stay untouched).
+  try {
+    const settings = validateImport(data); // Also checks the version (2)
+    await browser.storage.local.set(settings);
 
     alert("Settings imported successfully!");
     location.reload(); // Reload to refresh the UI
   } catch (err) {
     console.error("Failed to import settings:", err);
-    alert("Import failed: invalid file format.");
+    alert("Import failed: " + err.message);
   }
 }
