@@ -12,21 +12,46 @@
 
 // getConfig() moved to config.js too, so that the options page uses exactly the same defaults.
 
+// Downloads the proxy list (Mode 1) and returns it as an array of servers.
+// Each step has its own clear error message, which ends up in the console (and later in the toolbar badge tooltip).
 async function fetchProxyList(proxy_list) {
   const res = await fetch(proxy_list);
   if (!res.ok) throw new Error(`Failed to fetch proxy list: ${res.status} ${res.statusText}`);
-  return await res.json();
+
+  // Read the body as text first, then parse it ourselves, so a non-JSON answer (e.g. an HTML error page) gives a useful message.
+  // Note : the Content-Type header is deliberately NOT checked: many servers send JSON as "text/plain",
+  // and a strict check could reject a list that works fine.
+  const text = await res.text();
+  let list;
+  try {
+    list = JSON.parse(text);
+  } catch (err) {
+    throw new Error(`Proxy list is not valid JSON (starts with: ${text.slice(0, 80)})`); // First 80 characters, to recognize what came back
+  }
+
+  // The list must be an array (of servers). Otherwise .find() below would fail with an obscure "find is not a function".
+  if (!Array.isArray(list)) {
+    throw new Error("Proxy list is valid JSON, but not a list of servers (expected an array).");
+  }
+  return list;
 }
 
 // Generate PAC script based on selected proxy and domains (used by Modes 1 and 2)
 // Note : Discarding testing of strict mode as too many sites break. Find another solution to implement strict and loose modes later.
 // Maybe on a domain basis.
+// Note : subdomains are matched by host.endsWith("." + domain): "x.com" also covers "www.x.com", "a.b.x.com"...
+// so no wildcard syntax ("*.x.com") is needed in the domain list.
+// Safety : the PAC is JavaScript code built as text. Data must never be pasted into it as raw text:
+// a value containing a quote (") could close the string and change the code. JSON.stringify() turns a value
+// into a correctly quoted and escaped JavaScript literal, so whatever it contains, it stays data.
+// (The domains were already embedded this way; host and port now are too, on top of being validated before.)
 function generatePAC(proxy, domains) {
+  const target = JSON.stringify(`SOCKS5 ${proxy.host}:${proxy.port}`); // e.g. "SOCKS5 1.2.3.4:1080", quotes included
   return `function FindProxyForURL(url, host) {
     const domains = ${JSON.stringify(domains)};
     for (let i = 0; i < domains.length; i++) {
       if (host === domains[i] || host.endsWith("." + domains[i])) {
-        return "SOCKS5 ${proxy.host}:${proxy.port}";
+        return ${target};
       }
     }
     return "DIRECT";
@@ -48,22 +73,30 @@ async function updatePAC() {
     let proxy;
     if (mode === "mode1") {
       // === MODE 1: Fetch proxy list and select by name ===
+      // Check the settings first: with an empty URL, fetch("") would download the extension's own page and fail obscurely.
+      if (!proxy_list || !desired_name) {
+        throw new Error("Proxy list URL or desired proxy name missing (Mode 1)");
+      }
       const proxyList = await fetchProxyList(proxy_list);
-      proxy = proxyList.find(p => p.name === desired_name);
+      const entry = proxyList.find(p => p && p.name === desired_name); // "p &&" skips null entries instead of crashing
 
-      if (!proxy) {
+      if (!entry) {
         throw new Error(`Proxy named '${desired_name}' not found`);
       }
+      proxy = validateProxyEntry(entry); // config.js: checks host and port, returns a clean { host, port }
 
     } else if (mode === "mode2") {
       // === MODE 2: Direct proxy (host + port) ===
-      if (!proxy_direct_host || !proxy_direct_port) {
-        throw new Error("Direct proxy host or port missing (Mode 2)");
+      // Values were already checked on Save/Import, but are checked again here (cheap, and protects against
+      // older or hand-modified storage). validateHost/validatePort (config.js) also reject empty values.
+      try {
+        proxy = {
+          host: validateHost(proxy_direct_host),
+          port: validatePort(proxy_direct_port) // Returns a Number
+        };
+      } catch (err) {
+        throw new Error(`Direct proxy (Mode 2): ${err.message}`);
       }
-    proxy = {
-      host: proxy_direct_host,
-      port: Number(proxy_direct_port) // Ensure port is a number.
-    };
 
     } else {
       throw new Error(`Unknown mode: ${mode}`);

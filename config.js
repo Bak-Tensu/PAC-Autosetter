@@ -80,7 +80,7 @@ async function getConfig() {
 // =================================================
 // Validation & normalization
 // =================================================
-// Shared checks, used by Save and Import on the options page (and later by the background for the proxy list).
+// Shared checks, used by Save and Import on the options page, and by the background for the PAC (Mode 1 list entry, Mode 2 values).
 // Convention : each validator returns the CLEANED value, or throws an Error whose message can be shown as-is to the user.
 // The caller decides what to do with the error (e.g. show it in red and save nothing).
 
@@ -101,7 +101,7 @@ function validateHost(raw) {
     throw new Error("Proxy host is empty.");
   }
   if (host.includes(":")) {
-    throw new Error(`Proxy host "${host}" contains ":". Enter only the host here, and the port in the Port field.`);
+    throw new Error(`Proxy host "${host}" contains ":". The host must be given alone: the port goes separately (Port field in Mode 2).`);
   }
   if (!/^[a-z0-9.-]+$/i.test(host)) { // Whole value (^...$) made only of the allowed characters
     throw new Error(`Proxy host "${host}" may only contain letters, digits, dots and hyphens.`);
@@ -150,6 +150,24 @@ function normalizeDomains(input) {
     }
   }
   return result;
+}
+
+// Checks the server chosen from the proxy list (Mode 1) and returns a clean { host, port } object.
+// Why : the list is downloaded from the internet (possibly over plain HTTP), so its content must not be trusted.
+// Its host and port end up inside the generated PAC script: a crafted value could otherwise change what the PAC does.
+// The same rules as the Mode 2 fields are used (validateHost / validatePort above).
+function validateProxyEntry(entry) {
+  if (!entry || typeof entry !== "object") {
+    throw new Error("The proxy list entry is not an object.");
+  }
+  try {
+    return {
+      host: validateHost(entry.host),
+      port: validatePort(entry.port)
+    };
+  } catch (err) {
+    throw new Error(`Proxy list entry '${entry.name}': ${err.message}`); // Name the server, keep the precise reason
+  }
 }
 
 // Checks a settings object read from an exported JSON file, and returns the object to write to storage.
