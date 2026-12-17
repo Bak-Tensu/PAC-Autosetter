@@ -11,13 +11,32 @@ document.addEventListener("DOMContentLoaded", () => {
 document.getElementById("domains").addEventListener("input", updateDomainCount);
 document.getElementById("mode1").addEventListener("change", onModeChange);
 document.getElementById("mode2").addEventListener("change", onModeChange);
+document.getElementById("proxListURL").addEventListener("input", updateHttpWarning); // Show/hide the plain-HTTP note as you type
 document.getElementById("save").addEventListener("click", saveOptions);
-document.getElementById("generate-now").addEventListener("click", generatePACInOptions);
+document.getElementById("refresh-pac").addEventListener("click", refreshPACInOptions);
 document.getElementById("btn-export").addEventListener("click", exportOptions);
 document.getElementById("btn-import").addEventListener("click", () => {
   document.getElementById("file-import").click();
 });
 document.getElementById("file-import").addEventListener("change", importOptions);
+
+// Unsaved changes tracking : any edit in a settings field marks the form as "unsaved", which disables
+// the "Refresh PAC" button (that button uses the SAVED settings, so it would silently ignore your edits).
+// "input" fires on every keystroke / click; "change" is added for safety on radio buttons and checkboxes.
+const SETTINGS_FIELDS = ["mode1", "mode2", "proxListURL", "proxyName", "autoMode", "proxyHost", "proxyPort", "domains"];
+for (const id of SETTINGS_FIELDS) {
+  const field = document.getElementById(id);
+  field.addEventListener("input", () => setUnsavedChanges(true));
+  field.addEventListener("change", () => setUnsavedChanges(true));
+}
+
+// Keep the status block up to date when the PAC is refreshed elsewhere while this page is open
+// (toolbar icon, automatic refresh): the background writes "last_updated" to storage after each update.
+browser.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.last_updated) {
+    refreshStatus();
+  }
+});
 
 
 // =================================================
@@ -62,6 +81,40 @@ function updateDomainCount() {
     domains.length;
 }
 
+// Shows a small grey note under the Proxy List URL when it starts with "http://" (plain HTTP, could be altered on the way).
+// Deliberately discreet: a warning, not a block (many list providers only offer HTTP).
+function updateHttpWarning() {
+  const url = document.getElementById("proxListURL").value.trim();
+  const isPlainHttp = url.toLowerCase().startsWith("http://");
+  document.getElementById("httpWarning").style.display = isPlainHttp ? "block" : "none";
+}
+
+// Marks the form as having unsaved changes (true) or not (false), and enables/disables "Refresh PAC" accordingly.
+// The tooltip (title) explains why the button is disabled.
+let hasUnsavedChanges = false;
+function setUnsavedChanges(flag) {
+  hasUnsavedChanges = flag;
+  const refreshButton = document.getElementById("refresh-pac");
+  refreshButton.disabled = flag;
+  refreshButton.title = flag
+    ? "Save your changes first: this button uses the saved settings"
+    : "Refresh the PAC with the saved settings (Mode 1: downloads the proxy list again)";
+}
+
+// Shows a message in the feedback line under the buttons.
+// color : "green" (success), "red" (problem) or "black" (in progress).
+// Success messages disappear after 5 seconds; errors stay until the next action, so you have time to read them.
+let feedbackTimer = null;
+function showFeedback(text, color) {
+  const feedback = document.getElementById("manualUpdateFeedback");
+  clearTimeout(feedbackTimer); // A new message cancels the pending clearing of the previous one
+  feedback.textContent = text;
+  feedback.style.color = color;
+  if (color === "green") {
+    feedbackTimer = setTimeout(() => { feedback.textContent = ""; }, 5000);
+  }
+}
+
 
 // =================================================
 // Storage logic & management
@@ -70,9 +123,9 @@ function updateDomainCount() {
 // Retrieve config from storage, or assign defaults if not found
 // Note : the defaults are no longer written here. getConfig() and DEFAULTS live in config.js (loaded before this file),
 // shared with the background, so the page and the background can never disagree on a default value.
+// Also called after an Import, to show the imported settings without reloading the page.
 async function restoreOptions() {
   const { mode, desired_name, domains, auto_mode, proxy_list, proxy_direct_host, proxy_direct_port } = await getConfig(); // Defaults already applied
-  const { last_updated } = await browser.storage.local.get("last_updated"); // Not a setting, so not part of getConfig()
 
   document.getElementById(mode).checked = true;
   document.getElementById("proxListURL").value = proxy_list;
@@ -84,9 +137,24 @@ async function restoreOptions() {
   document.getElementById("proxyPort").value = proxy_direct_port;
   document.getElementById("refreshMinutes").textContent = REFRESH_MINUTES; // Label number comes from config.js, so it always matches the alarm
 
+  applyModeUI(mode); // Apply UI visibility based on mode
+  autoResizeTextArea(ta); // Resize "Domains to Proxy" text area to fit content
+  updateDomainCount(); // Update domain count display
+  updateHttpWarning(); // Show the plain-HTTP note if needed
+  await refreshStatus(); // Fill the "Refresh Mode" and "Last PAC Update" lines
+  setUnsavedChanges(false); // The form now shows exactly what is saved
+}
+
+// Fills the status block ("Refresh Mode" and "Last PAC Update") from storage.
+// Called at page load, after Save, after Refresh, after Import, and when the PAC is refreshed elsewhere.
+// Note : the status block is never overwritten as a whole any more (the old "Saved!" message replaced its content,
+// deleting these two lines, which is why the page used to reload itself after saving).
+async function refreshStatus() {
+  const { mode, auto_mode } = await getConfig();
+  const { last_updated } = await browser.storage.local.get("last_updated"); // Not a setting, so not part of getConfig()
+
   // Show current Automatic Mode status based on mode
-  // Note : auto_mode now comes from getConfig() too, so a fresh install shows "Automatic", matching the ticked checkbox
-  // (it used to show "Manual" because the raw stored value was still undefined).
+  // Note : auto_mode comes from getConfig(), so a fresh install shows "Automatic", matching the ticked checkbox.
   const statusEl = document.getElementById("currentStatus");
   if (mode === "mode2") {
     statusEl.textContent = "N/A (Direct proxy mode)";
@@ -94,17 +162,11 @@ async function restoreOptions() {
     statusEl.textContent = auto_mode ? "Automatic" : "Manual";
   }
   document.getElementById("lastUpdated").textContent = last_updated || "Never";
-
-  applyModeUI(mode); // Apply UI visibility based on mode
-  autoResizeTextArea(ta); // Resize "Domains to Proxy" text area to fit content
-  updateDomainCount(); // Update domain count display
-
 }
 
-// Check the form, store config in storage, then retrieve the status from Auto Mode and shortly display a short confirmation
+// Check the form, store config in storage, then refresh the PAC and show the result under the buttons.
 // If a value is invalid, a red message explains why and NOTHING is saved (the previous settings stay as they were).
 async function saveOptions() {
-  const feedback = document.getElementById("manualUpdateFeedback");
   const mode = document.querySelector('input[name="mode"]:checked')?.value || DEFAULTS.mode;
   const desired_name = document.getElementById("proxyName").value.trim();
   const auto_mode = document.getElementById("autoMode").checked;
@@ -129,11 +191,9 @@ async function saveOptions() {
     if (hostInput.trim() !== "" || mode === "mode2") proxy_direct_host = validateHost(hostInput);
     if (portInput.trim() !== "" || mode === "mode2") proxy_direct_port = validatePort(portInput);
   } catch (err) {
-    feedback.textContent = "Not saved: " + err.message;
-    feedback.style.color = "red";
+    showFeedback("Not saved: " + err.message, "red");
     return; // Stop here: nothing is written to storage
   }
-  feedback.textContent = ""; // Clear a previous error message
   document.getElementById("proxyHost").value = proxy_direct_host; // Show the cleaned host (e.g. "socks5://" removed)
 
   await browser.storage.local.set({
@@ -146,47 +206,52 @@ async function saveOptions() {
     proxy_direct_port
   });
 
-  const statusEl = document.getElementById("currentStatus"); // Show current Automatic Mode status based on mode
-  if (mode === "mode2") {
-    statusEl.textContent = "N/A (Direct proxy mode)";
-  } else {
-    statusEl.textContent = auto_mode ? "Automatic" : "Manual";
-  }
-  document.getElementById("status").style.color = "green";
-  document.getElementById("status").textContent = "Saved!";
-  setTimeout(() => location.reload(), 800);
+  setUnsavedChanges(false); // Saved: "Refresh PAC" is usable again
+  await refreshStatus(); // The Refresh Mode line may have changed (mode, Automatic Mode)
+  await requestPACRefresh("Saved. "); // Then apply the new settings right away (no page reload)
 }
 
 
 // =================================================
-// PAC generation from Options Page
+// PAC refresh from Options Page
 // =================================================
 
-// Manually create a PAC URI
-async function generatePACInOptions() {
-  const statusDiv = document.getElementById("manualUpdateFeedback");
-  statusDiv.textContent = "Updating PAC...";
-  statusDiv.style.color = "black";
-  console.log("Manual update launched from options.")
-
+// Sends a message to the background (background.js, "Messages from the options page" section) and returns its answer.
+// Message format: request { action: "..." }, answer { ok: true } or { ok: false, error: "..." }.
+// If the background cannot be reached at all, sendMessage throws: this is turned into the same { ok: false, error } shape.
+async function sendBackgroundMessage(message) {
   try {
-    const bg = await browser.runtime.getBackgroundPage();
-    await bg.updatePAC(); // Separated so that if this throws, it will be caught here
-    statusDiv.textContent = "PAC updated successfully!";
-    statusDiv.style.color = "green";
+    const answer = await browser.runtime.sendMessage(message);
+    return answer || { ok: false, error: "No answer from the background script." };
   } catch (err) {
-    console.error("PAC update from options page failed:", err);
-    statusDiv.textContent = "PAC update failed. See console.";
-    statusDiv.style.color = "red";
-    alert("Failed to regenerate PAC. See console for details.");
+    return { ok: false, error: err.message };
   }
+}
 
-  // We clear the status after 5 seconds then immediately reload to update the status' state
-  setTimeout(() => { 
-    statusDiv.textContent = "";
-    location.reload();
-  }, 5000);
-};
+// Asks the background to refresh the PAC, and shows progress then the result in the feedback line.
+// prefix : text shown before the result, to say what happened first (e.g. "Saved. ", "Settings imported. ").
+async function requestPACRefresh(prefix = "") {
+  showFeedback(prefix + "Refreshing PAC...", "black");
+  const answer = await sendBackgroundMessage({ action: "updatePAC" });
+
+  if (answer.ok === true) {
+    showFeedback(prefix + "PAC refreshed!", "green");
+  } else {
+    const reason = answer.error || "unknown error"; // Safety net: never show "undefined"
+    console.error("PAC refresh from options page failed:", reason);
+    showFeedback(prefix + "PAC refresh failed: " + reason, "red"); // The real reason, no need to open the console
+  }
+  await refreshStatus(); // "Last PAC Update" changes on success
+}
+
+// "Refresh PAC" button : re-applies the SAVED settings without saving anything.
+// Mode 1: downloads the proxy list again (useful when your server's IP/port changed). Mode 2: re-applies the same proxy.
+// Note : the button is disabled while the form has unsaved changes (see setUnsavedChanges), the check below is a safety net.
+async function refreshPACInOptions() {
+  if (hasUnsavedChanges) return;
+  console.log("Manual update launched from options.");
+  await requestPACRefresh();
+}
 
 
 // =================================================
@@ -234,7 +299,8 @@ async function exportOptions() {
   }
 }
 
-// Import config from a local file
+// Import config from a local file, then show it and refresh the PAC (no page reload).
+// Results and errors appear in the feedback line under the buttons, like Save.
 async function importOptions(event) {
   const file = event.target.files[0];
   if (!file) return;
@@ -247,20 +313,22 @@ async function importOptions(event) {
     data = JSON.parse(await file.text());
   } catch (err) {
     console.error("Failed to import settings:", err);
-    alert("Import failed: the file is not valid JSON.");
+    showFeedback("Import failed: the file is not valid JSON.", "red");
     return;
   }
 
   // Check every field with the same rules as Save (validateImport() is in config.js), then write everything at once.
   // If one field is wrong, the message names it and NOTHING is imported (your current settings stay untouched).
+  let settings;
   try {
-    const settings = validateImport(data); // Also checks the version (2)
-    await browser.storage.local.set(settings);
-
-    alert("Settings imported successfully!");
-    location.reload(); // Reload to refresh the UI
+    settings = validateImport(data); // Also checks the version (2)
   } catch (err) {
     console.error("Failed to import settings:", err);
-    alert("Import failed: " + err.message);
+    showFeedback("Import failed: " + err.message, "red");
+    return;
   }
+  await browser.storage.local.set(settings);
+
+  await restoreOptions(); // Show the imported settings in the form (replaces the old page reload)
+  await requestPACRefresh("Settings imported. "); // Apply them right away, like Save does
 }

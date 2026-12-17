@@ -161,6 +161,29 @@ browser.alarms.onAlarm.addListener(alarm => {
 
 
 // =================================================
+// Messages from the options page
+// =================================================
+
+// The options page asks the background to refresh the PAC by sending a message, instead of reaching into
+// the background page directly (the old browser.runtime.getBackgroundPage() + bg.updatePAC()).
+// Message format (keep in sync with sendBackgroundMessage() in options.js):
+//   request : { action: "updatePAC" }
+//   answer  : { ok: true }  or  { ok: false, error: "readable message" }
+// Returning a Promise from the listener makes Firefox wait for it and send its result back as the answer.
+// Errors are turned into { ok: false, error } on purpose: a plain object always travels back intact.
+browser.runtime.onMessage.addListener((message) => {
+  if (message && message.action === "updatePAC") {
+    console.log("Updating PAC from the options page...");
+    return updatePAC().then(
+      () => ({ ok: true }),
+      (err) => ({ ok: false, error: err.message })
+    );
+  }
+  // Any other message: return nothing, so Firefox knows this listener does not answer it
+});
+
+
+// =================================================
 // UI & Menus
 // =================================================
 

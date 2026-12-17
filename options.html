@@ -48,43 +48,54 @@
       gap: 20px;
       padding-bottom: 1em;
     }
-    #btn-import {
+    /* Button colours carry a meaning (still flashy):
+       Export = GREEN  : safe, it only creates a file.
+       Import = ORANGE : caution, it overwrites your current settings. */
+    #btn-export {
       background-color: #009900;
       color: white;
       border:none;
       border-radius: 4px;
       padding: 4px 4px;
     }
-    #btn-import:hover {
+    #btn-export:hover {
       background-color: #008000;
       border: none;
       padding: 4px 4px;
     }
-    #btn-import:active {
+    #btn-export:active {
       background-color: #006600;
       border: none;
       padding: 4px 4px;
     }
-    #btn-export {
-      background-color: #E60000;
+    #btn-import {
+      background-color: #E67E00;
       color: white;
       border: none;
       border-radius: 4px;
       padding: 4px 4px;
     }
-    #btn-export:hover {
-      background-color: #CC0000;
+    #btn-import:hover {
+      background-color: #CC6E00;
       border: none;
       padding: 4px 4px;
     }
-    #btn-export:active {
-      background-color: #B30000;
+    #btn-import:active {
+      background-color: #B35F00;
       border: none;
       padding: 4px 4px;
     }
+    /* Feedback line under the buttons: result of Save, Refresh and Import (green = OK, red = problem) */
     #manualUpdateFeedback {
       text-align: center;
       font-weight: bold;
+      margin-top: 0.5em;
+    }
+    /* Small grey note under a field (e.g. the plain-HTTP warning): informative, not alarming */
+    .field-hint {
+      font-size: 0.8em;
+      color: #777;
+      margin-top: 2px;
     }
     #mode-selector label {
       display: block;
@@ -123,6 +134,10 @@
       Proxy List URL:
       <input type="text" id="proxListURL" />
     </label>
+    <!-- Shown by options.js only when the URL starts with "http://" -->
+    <div id="httpWarning" class="field-hint" style="display:none;">
+      Note: this list is downloaded over plain HTTP, so it could be altered on the way. Use an https:// address if your provider offers one.
+    </div>
 
     <label>
       Desired Proxy Name:
@@ -162,9 +177,12 @@
     <strong>Last PAC Update:</strong> <span id="lastUpdated">Unknown</span>
   </div>
 
+  <!-- Save = saves the form, then refreshes the PAC.
+       Refresh = no saving: re-applies the SAVED settings (Mode 1: downloads the list again, useful when the
+       server's IP/port changed). Disabled by options.js while the form has unsaved changes. -->
   <div class="action-buttons">
-    <button id="save">Save Changes</button>
-    <button id="generate-now">Generate URI Now</button>
+    <button id="save">Save Changes &amp; Refresh PAC</button>
+    <button id="refresh-pac">Refresh PAC</button>
   </div>
 
   <div id="manualUpdateFeedback">
