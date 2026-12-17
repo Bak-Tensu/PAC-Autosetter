@@ -32,6 +32,9 @@
       font-size: 0.9em;
       color: #555;
     }
+    #lastError {
+      color: #c00; /* Same red as the toolbar "!" badge */
+    }
     .domainCount {
       margin-top: 2px;
       font-size: 0.8em;
@@ -175,6 +178,10 @@
   <div id="status">
     <strong>Refresh Mode:</strong> <span id="currentStatus">Loading...</span><br>
     <strong>Last PAC Update:</strong> <span id="lastUpdated">Unknown</span>
+    <!-- Shown by options.js only when the last update failed (same reason as the red "!" badge tooltip) -->
+    <div id="lastErrorLine" style="display:none;">
+      <strong>Last Error:</strong> <span id="lastError"></span>
+    </div>
   </div>
 
   <!-- Save = saves the form, then refreshes the PAC.

@@ -105,6 +105,9 @@ async function updatePAC() {
     // Mode-agnostic PAC generation
     const pacScript = generatePAC(proxy, domains);
     const pacDataURI = "data:," + encodeURIComponent(pacScript);
+    // Note : Firefox only lets an extension change the proxy settings if it is allowed to run in private windows
+    // (about:addons > this extension > "Run in Private Windows: Allow"). Without it, this call fails,
+    // and the reason appears in the toolbar badge tooltip and on the options page.
     await browser.proxy.settings.set({
       value: {
         proxyType: "autoConfig",
@@ -114,17 +117,48 @@ async function updatePAC() {
     });
 
     const now = new Date().toLocaleString();
-    await browser.storage.local.set({ last_updated: now });
+    await browser.storage.local.set({ last_updated: now, last_error: "" }); // "" = no error: the options page hides its error line
 
     console.log("PAC updated successfully at", now);
     if (DEBUG) { // Debug switch defined in config.js (false by default, to keep the console readable)
       console.log("PAC script (machine readable):\n", pacDataURI);      // For debug only
       console.log("PAC script (human-readable):\n", pacScript);         // For debug only
     }
+    setStatusBadge(true, now); // Green "OK" for a few seconds
 
   } catch (err) {
     console.error("PAC update failed:", err);
+    // Keep the reason for the options page and the badge tooltip. The previous PAC (if any) stays active:
+    // proxy.settings.set() was not reached, so a failure never removes a working proxy.
+    await browser.storage.local.set({ last_error: err.message });
+    setStatusBadge(false, err.message); // Red "!" until the next successful update
     throw err; // Important: let callers (ie. when updatePAC is called from the options page) see the failure
+  }
+}
+
+
+// =================================================
+// Toolbar badge (status feedback)
+// =================================================
+
+// Shows the result of the last PAC update on the toolbar icon, the lightest possible feedback (no popup, no notification):
+//  - success : green "OK" badge for BADGE_OK_SECONDS, then nothing, so the icon stays clean the rest of the time;
+//  - failure : red "!" badge that stays until the next successful update.
+// The icon's tooltip (title, shown when hovering) gives the detail: last update time, or the failure reason.
+const BADGE_OK_SECONDS = 3;
+let badgeTimer = null; // Pending clearing of the green "OK", cancelled if another update happens meanwhile
+
+function setStatusBadge(ok, detail) {
+  clearTimeout(badgeTimer);
+  if (ok) {
+    browser.browserAction.setBadgeBackgroundColor({ color: "#080" }); // Green
+    browser.browserAction.setBadgeText({ text: "OK" });
+    browser.browserAction.setTitle({ title: `Refresh PAC manually (last update: ${detail})` });
+    badgeTimer = setTimeout(() => browser.browserAction.setBadgeText({ text: "" }), BADGE_OK_SECONDS * 1000); // "" removes the badge
+  } else {
+    browser.browserAction.setBadgeBackgroundColor({ color: "#c00" }); // Red
+    browser.browserAction.setBadgeText({ text: "!" });
+    browser.browserAction.setTitle({ title: `PAC update failed: ${detail}\n(click to retry)` });
   }
 }
 
@@ -151,13 +185,42 @@ async function setupAlarmBasedOnAutoMode() {
   }
 }
 
-// Periodic PAC update if Alarm "auto-pac" is set (ie. Mode 1 + Automatic mode enabled)
+// Retry after a failed automatic refresh (Mode 1): instead of waiting a full REFRESH_MINUTES period,
+// try again RETRY_DELAY_MINUTES later, at most MAX_RETRIES times in a row, then wait for the normal cycle.
+// Typical case: the network is not ready yet after waking up from sleep. The limit avoids hammering a server that is down.
+const RETRY_DELAY_MINUTES = 2;
+const MAX_RETRIES = 2;
+let retriesDone = 0; // Reset after each success (the background page stays loaded in MV2, so a variable is enough)
+
+// Periodic PAC update if Alarm "auto-pac" is set (ie. Mode 1 + Automatic mode enabled),
+// or a retry if the one-shot alarm "auto-pac-retry" was set after a failure.
 browser.alarms.onAlarm.addListener(alarm => {
   if (alarm.name === "auto-pac") {
     console.log(`Ding! ${REFRESH_MINUTES} minutes passed. Updating PAC in 10 seconds.`); // Template string (backticks) so the log always matches the real period
-    setTimeout(updatePAC, 10000); // Short delay so that it does not immediately fails after waking up from sleep.
+    retriesDone = 0; // A new normal cycle starts: retries are allowed again
+    setTimeout(automaticRefresh, 10000); // Short delay so that it does not immediately fails after waking up from sleep.
+  } else if (alarm.name === "auto-pac-retry") {
+    console.log(`Retry ${retriesDone} of ${MAX_RETRIES} after a failed automatic refresh...`);
+    automaticRefresh();
   }
 });
+
+// Automatic refresh (alarms only): runs updatePAC() and schedules a retry if it fails.
+// The error itself is already reported by updatePAC() (console, badge, options page), so it is not re-thrown here.
+async function automaticRefresh() {
+  try {
+    await updatePAC();
+    retriesDone = 0;
+  } catch (err) {
+    const { mode, auto_mode } = await getConfig();
+    const stillAutomatic = mode === "mode1" && auto_mode; // The settings may have changed in the meantime
+    if (stillAutomatic && retriesDone < MAX_RETRIES) {
+      retriesDone++;
+      browser.alarms.create("auto-pac-retry", { delayInMinutes: RETRY_DELAY_MINUTES }); // One-shot alarm (no period)
+      console.log(`Automatic refresh failed, retry ${retriesDone} of ${MAX_RETRIES} in ${RETRY_DELAY_MINUTES} minutes.`);
+    }
+  }
+}
 
 
 // =================================================
@@ -190,7 +253,7 @@ browser.runtime.onMessage.addListener((message) => {
 // Manual PAC update trigger from the Toolbar Icon
 browser.browserAction.onClicked.addListener(() => {
   console.log("Updating PAC from the Toolbar Icon...");
-  updatePAC();
+  updatePAC().catch(() => {}); // The failure is already shown by the badge (and logged): ".catch" only avoids an "Uncaught (in promise)" error
 });
 
 // Create the "Options" menu when right-clicking on the Toolbar Icon.

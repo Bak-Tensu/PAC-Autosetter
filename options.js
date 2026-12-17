@@ -31,9 +31,9 @@ for (const id of SETTINGS_FIELDS) {
 }
 
 // Keep the status block up to date when the PAC is refreshed elsewhere while this page is open
-// (toolbar icon, automatic refresh): the background writes "last_updated" to storage after each update.
+// (toolbar icon, automatic refresh): the background writes "last_updated" (success) or "last_error" (failure) to storage.
 browser.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && changes.last_updated) {
+  if (area === "local" && (changes.last_updated || changes.last_error)) {
     refreshStatus();
   }
 });
@@ -145,13 +145,14 @@ async function restoreOptions() {
   setUnsavedChanges(false); // The form now shows exactly what is saved
 }
 
-// Fills the status block ("Refresh Mode" and "Last PAC Update") from storage.
+// Fills the status block ("Refresh Mode", "Last PAC Update" and, after a failure, "Last Error") from storage.
 // Called at page load, after Save, after Refresh, after Import, and when the PAC is refreshed elsewhere.
 // Note : the status block is never overwritten as a whole any more (the old "Saved!" message replaced its content,
 // deleting these two lines, which is why the page used to reload itself after saving).
 async function refreshStatus() {
   const { mode, auto_mode } = await getConfig();
-  const { last_updated } = await browser.storage.local.get("last_updated"); // Not a setting, so not part of getConfig()
+  // Not settings, so not part of getConfig(). Both are written by the background after each update (background.js, updatePAC).
+  const { last_updated, last_error } = await browser.storage.local.get(["last_updated", "last_error"]);
 
   // Show current Automatic Mode status based on mode
   // Note : auto_mode comes from getConfig(), so a fresh install shows "Automatic", matching the ticked checkbox.
@@ -162,6 +163,10 @@ async function refreshStatus() {
     statusEl.textContent = auto_mode ? "Automatic" : "Manual";
   }
   document.getElementById("lastUpdated").textContent = last_updated || "Never";
+
+  // Last error : the line only appears when the last update failed ("" or missing = the last update worked)
+  document.getElementById("lastError").textContent = last_error || "";
+  document.getElementById("lastErrorLine").style.display = last_error ? "block" : "none";
 }
 
 // Check the form, store config in storage, then refresh the PAC and show the result under the buttons.
