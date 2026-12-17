@@ -76,6 +76,13 @@ async function getConfig() {
   };
 }
 
+// Tells whether the proxy is paused (toolbar right-click menu > Pause proxy).
+// "paused" is a state, not a setting: it is not in DEFAULTS, and it is not exported or imported.
+async function isPaused() {
+  const { paused } = await browser.storage.local.get("paused");
+  return paused === true; // Missing (never paused) means not paused
+}
+
 
 // =================================================
 // Validation & normalization

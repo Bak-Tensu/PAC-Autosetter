@@ -31,9 +31,10 @@ for (const id of SETTINGS_FIELDS) {
 }
 
 // Keep the status block up to date when the PAC is refreshed elsewhere while this page is open
-// (toolbar icon, automatic refresh): the background writes "last_updated" (success) or "last_error" (failure) to storage.
+// (toolbar icon, automatic refresh): the background writes "last_updated" (success) or "last_error" (failure) to storage,
+// and "paused" when the proxy is paused or resumed from the toolbar right-click menu.
 browser.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && (changes.last_updated || changes.last_error)) {
+  if (area === "local" && (changes.last_updated || changes.last_error || changes.paused)) {
     refreshStatus();
   }
 });
@@ -157,7 +158,9 @@ async function refreshStatus() {
   // Show current Automatic Mode status based on mode
   // Note : auto_mode comes from getConfig(), so a fresh install shows "Automatic", matching the ticked checkbox.
   const statusEl = document.getElementById("currentStatus");
-  if (mode === "mode2") {
+  if (await isPaused()) { // isPaused() is in config.js. Paused wins over the mode: nothing is applied while paused
+    statusEl.textContent = "Paused (right-click the toolbar icon > Resume proxy)";
+  } else if (mode === "mode2") {
     statusEl.textContent = "N/A (Direct proxy mode)";
   } else {
     statusEl.textContent = auto_mode ? "Automatic" : "Manual";

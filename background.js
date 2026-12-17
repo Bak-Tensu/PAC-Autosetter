@@ -65,6 +65,12 @@ function generatePAC(proxy, domains) {
 
 // Main function to update PAC settings based on current Mode
 async function updatePAC() {
+  // While paused (toolbar right-click menu), nothing is applied. This check is outside the try block on purpose:
+  // being paused is not a failure, so it must not turn the badge red nor be saved as "last_error".
+  if (await isPaused()) { // isPaused() is in config.js
+    throw new Error("The proxy is paused. Right-click the toolbar icon > Resume proxy.");
+  }
+
   try {
     const { mode, desired_name, domains, proxy_list, proxy_direct_host, proxy_direct_port } = await getConfig();
 
@@ -177,10 +183,11 @@ browser.storage.onChanged.addListener((changes, area) => {
 });
 
 // Setup or clear alarms based on current mode and automatic renewal setting
+// Note : no alarm at all while the proxy is paused (it is set up again on Resume).
 async function setupAlarmBasedOnAutoMode() {
   const { mode, auto_mode } = await getConfig();
-  await browser.alarms.clearAll();
-  if (mode === "mode1" && auto_mode) {
+  await browser.alarms.clearAll(); // Also removes a pending "auto-pac-retry"
+  if (mode === "mode1" && auto_mode && !(await isPaused())) {
     browser.alarms.create("auto-pac", { periodInMinutes: REFRESH_MINUTES }); // REFRESH_MINUTES is defined in config.js
   }
 }
@@ -213,7 +220,9 @@ async function automaticRefresh() {
     retriesDone = 0;
   } catch (err) {
     const { mode, auto_mode } = await getConfig();
-    const stillAutomatic = mode === "mode1" && auto_mode; // The settings may have changed in the meantime
+    // The settings may have changed in the meantime, or the proxy may have been paused
+    // (e.g. paused during the 10-second delay before an automatic refresh): no retry in those cases.
+    const stillAutomatic = mode === "mode1" && auto_mode && !(await isPaused());
     if (stillAutomatic && retriesDone < MAX_RETRIES) {
       retriesDone++;
       browser.alarms.create("auto-pac-retry", { delayInMinutes: RETRY_DELAY_MINUTES }); // One-shot alarm (no period)
@@ -257,13 +266,71 @@ browser.browserAction.onClicked.addListener(() => {
 });
 
 // Create the "Options" menu when right-clicking on the Toolbar Icon.
+// Note : menu items now have an "id", so they can be changed later with browser.menus.update().
 browser.menus.create({
+    id: "options",
     title: "Options",
     contexts: ["browser_action"],
     onclick: function () {
         browser.runtime.openOptionsPage();
     },
 });
+
+// Create the "Pause proxy / Resume proxy" menu item (same right-click menu).
+// Its title is switched by applyPausedLook() to always show the action that a click will do.
+browser.menus.create({
+    id: "toggle-pause",
+    title: "Pause proxy",
+    contexts: ["browser_action"],
+    onclick: function () {
+        togglePause();
+    },
+});
+
+
+// =================================================
+// Pause / Resume
+// =================================================
+
+// Pausing gives control of the proxy back to Firefox, without disabling the extension: handy to check quickly
+// whether a site problem comes from the proxy. The state is stored ("paused" in storage), so it survives restarts.
+// Note : proxy.settings.clear() restores Firefox's OWN proxy setting (Settings > Network Settings), it does not
+// force "No proxy". Disabling the extension in about:addons has the same effect.
+async function togglePause() {
+  if (await isPaused()) {
+    await resumeProxy();
+  } else {
+    await pauseProxy();
+  }
+}
+
+async function pauseProxy() {
+  console.log("Pausing the proxy...");
+  await browser.storage.local.set({ paused: true });
+  await browser.proxy.settings.clear({}); // Give the proxy setting back to Firefox
+  await browser.alarms.clearAll();        // No automatic refresh (nor pending retry) while paused
+  applyPausedLook(true);
+}
+
+async function resumeProxy() {
+  console.log("Resuming the proxy...");
+  await browser.storage.local.set({ paused: false });
+  applyPausedLook(false);
+  await setupAlarmBasedOnAutoMode();      // Automatic refresh again if Mode 1 + Automatic
+  updatePAC().catch(() => {});            // Re-apply the PAC now. A failure is shown by the badge, like a toolbar click
+}
+
+// Switches the toolbar icon, tooltip, badge and menu title between the paused and normal looks.
+//  - paused : grey icon (icons/icon-paused.svg), grey "OFF" badge, menu shows "Resume proxy";
+//  - normal : blue icon, no badge (the next update shows OK or !), menu shows "Pause proxy".
+function applyPausedLook(paused) {
+  clearTimeout(badgeTimer); // Cancel a pending clearing of the green "OK" badge (see setStatusBadge)
+  browser.browserAction.setIcon({ path: paused ? "icons/icon-paused.svg" : "icons/icon.svg" });
+  browser.browserAction.setBadgeBackgroundColor({ color: "#666" }); // Grey (only visible with "OFF")
+  browser.browserAction.setBadgeText({ text: paused ? "OFF" : "" });
+  browser.browserAction.setTitle({ title: paused ? "Proxy paused (right-click > Resume proxy)" : "Refresh PAC manually" });
+  browser.menus.update("toggle-pause", { title: paused ? "Resume proxy" : "Pause proxy" });
+}
 
 
 // =================================================
@@ -273,6 +340,14 @@ browser.menus.create({
 // Initial setup (on installation, browser startup or enabling). Skip at first install or when no config yet.
 // Note : Function is async, but gets launched without awaiting it because there are () at the end.
 (async function initializeExtension () {
+  // Paused before the browser was closed: stay paused (grey icon, no PAC applied, no alarm).
+  if (await isPaused()) {
+    console.log("Proxy paused: initial PAC setup skipped (right-click the toolbar icon > Resume proxy).");
+    applyPausedLook(true);
+    await setupAlarmBasedOnAutoMode(); // Clears any leftover alarm
+    return;
+  }
+
   const config = await getConfig();
 
   const hasMode1Config =

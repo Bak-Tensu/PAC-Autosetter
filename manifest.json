@@ -14,9 +14,7 @@
     "scripts": ["config.js", "background.js"]
   },
   "browser_action": {
-    "default_icon": {
-      "48": "icons/icon-48.png"
-    },
+    "default_icon": "icons/icon.svg",
     "default_title": "Refresh PAC manually"
   },
   "options_ui": {
@@ -24,7 +22,8 @@
     "open_in_tab": true
   },
   "icons": {
-    "48": "icons/icon-48.png"
+    "48": "icons/icon.svg",
+    "96": "icons/icon.svg"
   },
   "applications": {
     "gecko": {
