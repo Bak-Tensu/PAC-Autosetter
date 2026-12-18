@@ -1,8 +1,9 @@
 {
   "manifest_version": 2,
-  "name": "Auto PAC Proxy",
+  "name": "PAC-Autosetter",
   "version": "2.1.1",
-  "description": "Domain-specific URI PAC Script manager. List-and-name based mode or proxy adress based mode.",
+  "description": "Domain-specific URI PAC Script manager. List-and-name based mode or proxy address based mode.",
+  "homepage_url": "https://github.com/Bak-Tensu/PAC-Autosetter",
   "permissions": [
     "proxy",
     "alarms",
@@ -25,9 +26,9 @@
     "48": "icons/icon.svg",
     "96": "icons/icon.svg"
   },
-  "applications": {
+  "browser_specific_settings": {
     "gecko": {
-      "id": "autopac@example.com"
+      "id": "pac-autosetter@bak-tensu"
     }
   }
 }

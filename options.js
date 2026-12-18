@@ -295,7 +295,7 @@ async function exportOptions() {
     // Finally we trigger download
     const a = document.createElement("a");
     a.href = url;
-    a.download = "PAC-extension-config.json"; // Rename as you like
+    a.download = "PAC-Autosetter-config.json"; // Named after the extension (was "PAC-extension-config.json"). Rename as you like
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
