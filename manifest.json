@@ -28,7 +28,10 @@
   },
   "browser_specific_settings": {
     "gecko": {
-      "id": "pac-autosetter@bak-tensu"
+      "id": "pac-autosetter@bak-tensu",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
     }
   }
 }
