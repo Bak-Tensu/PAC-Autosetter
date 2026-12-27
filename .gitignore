@@ -2,7 +2,7 @@
 *.zip
 *.xpi
 
-# web-ext output folder (only if you use web-ext: see README.md > "Optional: web-ext")
+# web-ext output folder (only if you use web-ext: see Installation.md > "Optional: web-ext")
 web-ext-artifacts/
 
 # Exported settings: they contain the proxy and domain lists

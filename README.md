@@ -8,6 +8,8 @@ An FF extension used to either :
 Only the listed domains (and their subdomains) go through the SOCKS5 proxy; everything else stays direct.
 Firefox only (Manifest V2).
 
+To build, sign and install it: see [Installation.md](Installation.md).
+
 ## Features
 
 - **Mode 1, proxy list & named server**: downloads a list of servers, picks the one you choose, and (optionally) refreshes it automatically every 30 minutes.

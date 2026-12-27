@@ -1,6 +1,7 @@
 ## Build the package (no install needed)
 
 A Firefox package is a zip of the extension files, **without the parent folder**.
+With 7-Zip for example, select only these, then add them to a `.zip`: `manifest.json`, `config.js`, `background.js`, `options.html`, `options.js`, `LICENSE` and the `icons` folder.
 Avoid `Compress-Archive` in Windows PowerShell 5.1: some versions write paths with `\`, which Firefox rejects.
 
 The `.zip` (and `.xpi`) files are ignored by git (see `.gitignore`).
@@ -21,7 +22,7 @@ Mozilla signs add-ons for free, without publishing them ("unlisted" / "On your o
 Rules to remember:
 
 - Every upload needs a **new version number** (`"version"` in `manifest.json`): a version number can never be reused.
-- The add-on **ID** (`pac-autosetter@bak-tensu`) becomes tied to your account at the first upload. Do not change it afterwards (see *Changing the add-on ID* below).
+- The add-on **ID** (`pac-autosetter@bak-tensu`) becomes tied to your account at the first upload. Do not change it afterwards (see *Changing the add-on ID* in [README.md](README.md#changing-the-add-on-id)).
 
 ## Optional: web-ext
 
