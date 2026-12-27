@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Auto PAC Proxy – Options</title>
+  <title>PAC-Autosetter – Options</title>
   <style>
     body {
       font-family: sans-serif;
@@ -32,6 +32,9 @@
       font-size: 0.9em;
       color: #555;
     }
+    #lastError {
+      color: #c00; /* Same red as the toolbar "!" badge */
+    }
     .domainCount {
       margin-top: 2px;
       font-size: 0.8em;
@@ -48,43 +51,54 @@
       gap: 20px;
       padding-bottom: 1em;
     }
-    #btn-import {
+    /* Button colours carry a meaning (still flashy):
+       Export = GREEN  : safe, it only creates a file.
+       Import = ORANGE : caution, it overwrites your current settings. */
+    #btn-export {
       background-color: #009900;
       color: white;
       border:none;
       border-radius: 4px;
       padding: 4px 4px;
     }
-    #btn-import:hover {
+    #btn-export:hover {
       background-color: #008000;
       border: none;
       padding: 4px 4px;
     }
-    #btn-import:active {
+    #btn-export:active {
       background-color: #006600;
       border: none;
       padding: 4px 4px;
     }
-    #btn-export {
-      background-color: #E60000;
+    #btn-import {
+      background-color: #E67E00;
       color: white;
       border: none;
       border-radius: 4px;
       padding: 4px 4px;
     }
-    #btn-export:hover {
-      background-color: #CC0000;
+    #btn-import:hover {
+      background-color: #CC6E00;
       border: none;
       padding: 4px 4px;
     }
-    #btn-export:active {
-      background-color: #B30000;
+    #btn-import:active {
+      background-color: #B35F00;
       border: none;
       padding: 4px 4px;
     }
+    /* Feedback line under the buttons: result of Save, Refresh and Import (green = OK, red = problem) */
     #manualUpdateFeedback {
       text-align: center;
       font-weight: bold;
+      margin-top: 0.5em;
+    }
+    /* Small grey note under a field (e.g. the plain-HTTP warning): informative, not alarming */
+    .field-hint {
+      font-size: 0.8em;
+      color: #777;
+      margin-top: 2px;
     }
     #mode-selector label {
       display: block;
@@ -95,7 +109,7 @@
   </style>
 </head>
 <body>
-  <h1>Auto PAC Proxy Settings </h1>
+  <h1>PAC-Autosetter Settings</h1>
 
   <div class="impexp-buttons">
     <button id="btn-export">Export Settings</button>
@@ -123,6 +137,10 @@
       Proxy List URL:
       <input type="text" id="proxListURL" />
     </label>
+    <!-- Shown by options.js only when the URL starts with "http://" -->
+    <div id="httpWarning" class="field-hint" style="display:none;">
+      Note: this list is downloaded over plain HTTP, so it could be altered on the way. Use an https:// address if your provider offers one.
+    </div>
 
     <label>
       Desired Proxy Name:
@@ -131,7 +149,8 @@
 
     <label>
       <input type="checkbox" id="autoMode" />
-      Automatic Mode (refresh every 30 minutes)
+      <!-- The number is filled in by options.js from REFRESH_MINUTES (config.js); "30" is only shown if the script fails -->
+      Automatic Mode (refresh every <span id="refreshMinutes">30</span> minutes)
     </label>
   </div>
 
@@ -159,16 +178,25 @@
   <div id="status">
     <strong>Refresh Mode:</strong> <span id="currentStatus">Loading...</span><br>
     <strong>Last PAC Update:</strong> <span id="lastUpdated">Unknown</span>
+    <!-- Shown by options.js only when the last update failed (same reason as the red "!" badge tooltip) -->
+    <div id="lastErrorLine" style="display:none;">
+      <strong>Last Error:</strong> <span id="lastError"></span>
+    </div>
   </div>
 
+  <!-- Save = saves the form, then refreshes the PAC.
+       Refresh = no saving: re-applies the SAVED settings (Mode 1: downloads the list again, useful when the
+       server's IP/port changed). Disabled by options.js while the form has unsaved changes. -->
   <div class="action-buttons">
-    <button id="save">Save Changes</button>
-    <button id="generate-now">Generate URI Now</button>
+    <button id="save">Save Changes &amp; Refresh PAC</button>
+    <button id="refresh-pac">Refresh PAC</button>
   </div>
 
   <div id="manualUpdateFeedback">
   </div>
 
+  <!-- config.js first: it defines DEFAULTS, REFRESH_MINUTES and getConfig(), used by options.js -->
+  <script src="config.js"></script>
   <script src="options.js"></script>
 </body>
 </html>
