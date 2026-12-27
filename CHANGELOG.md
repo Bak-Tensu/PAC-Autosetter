@@ -8,7 +8,7 @@
 - New SVG icons (normal and paused), sharp at every size.
 - Short retry (2 minutes, at most twice) after a failed automatic refresh.
 - Small note under the proxy list URL when it uses plain HTTP.
-- README: run, permissions and private windows sections. `.gitignore`.
+- README: features, permissions and private windows sections. `.gitignore`.
 - Installation.md: build, sign, web-ext.
 
 ### Changed
@@ -20,7 +20,7 @@
 - Defaults and constants moved to a shared `config.js` (background and options page).
 - Options page talks to the background by message instead of `getBackgroundPage()`.
 - Export file renamed `PAC-Autosetter-config.json`. Export button green, Import button orange.
-- Manifest: `browser_specific_settings` instead of the old `applications` key, homepage link to GitHub.
+- Manifest: `browser_specific_settings` instead of the old `applications` key, homepage link to GitHub, and "no data collected" declaration (required by Mozilla for new add-ons).
 
 ### Fixed
 - Host and port from the proxy list are embedded safely in the PAC script (a crafted list could change the PAC).
