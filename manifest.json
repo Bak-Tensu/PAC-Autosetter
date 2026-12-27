@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "PAC-Autosetter",
-  "version": "2.1.1",
+  "version": "3.0.0",
   "description": "Domain-specific URI PAC Script manager. List-and-name based mode or proxy address based mode.",
   "homepage_url": "https://github.com/Bak-Tensu/PAC-Autosetter",
   "permissions": [
