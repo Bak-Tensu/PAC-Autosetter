@@ -1,0 +1,10 @@
+# Build outputs: packages are rebuilt from the sources, so they are not kept in history
+*.zip
+*.xpi
+
+# web-ext output folder (only if you use web-ext: see README.md > "Optional: web-ext")
+web-ext-artifacts/
+
+# Exported settings: they contain the proxy and domain lists
+PAC-Autosetter-config*.json
+PAC-extension-config*.json
