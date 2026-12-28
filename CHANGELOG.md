@@ -21,6 +21,7 @@
 - Options page talks to the background by message instead of `getBackgroundPage()`.
 - Export file renamed `PAC-Autosetter-config.json`. Export button green, Import button orange.
 - Manifest: `browser_specific_settings` instead of the old `applications` key, homepage link to GitHub, and "no data collected" declaration (required by Mozilla for new add-ons).
+- Minimum Firefox version: 142.0 (required for the `proxy` permission and the "no data collected" declaration).
 
 ### Fixed
 - Host and port from the proxy list are embedded safely in the PAC script (a crafted list could change the PAC).
