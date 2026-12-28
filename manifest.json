@@ -31,7 +31,8 @@
       "id": "pac-autosetter@bak-tensu",
       "data_collection_permissions": {
         "required": ["none"]
-      }
+      },
+      "strict_min_version": "142.0"
     }
   }
 }
